@@ -1,0 +1,194 @@
+{
+  "name": "No-Show AI Re-Engagement System",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-07-15T19:58:52.664Z",
+  "updatedAt": "2026-07-16T10:27:45.477Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "no-show-reported",
+        "options": {}
+      },
+      "name": "No-Show Reported",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "n1",
+              "name": "leadName",
+              "value": "={{ $json.body?.leadName ?? $json.leadName ?? \"there\" }}",
+              "type": "string"
+            },
+            {
+              "id": "n2",
+              "name": "leadEmail",
+              "value": "={{ $json.body?.leadEmail ?? $json.leadEmail ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "n3",
+              "name": "originalCallTime",
+              "value": "={{ $json.body?.originalCallTime ?? $json.originalCallTime ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "n4",
+              "name": "notes",
+              "value": "={{ $json.body?.notes ?? $json.notes ?? \"\" }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Normalize Lead Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        304,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-6",
+          "cachedResultName": ""
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Write a short, warm, non-pushy re-engagement email to a lead who missed our sales call.\nLead name: {{ $json.leadName }}\nOriginal call time: {{ $json.originalCallTime }}\nNotes about the lead: {{ $json.notes }}\n\nKeep it under 100 words. Acknowledge they missed the call without guilt-tripping, offer to reschedule, and reference their specific interest from the notes. Sign off as \"Vivi\". Return only the email body text, no subject line."
+            }
+          ]
+        },
+        "options": {
+          "system": "You are a friendly, concise sales assistant writing on behalf of a small business owner named Vivi.",
+          "maxTokens": 300
+        }
+      },
+      "name": "Generate Re-Engagement Message",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        608,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": ""
+        }
+      },
+      "name": "Log No-Show Follow-Up",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        912,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Normalize Lead Data').item.json.leadEmail }}",
+        "subject": "=Let's find a new time, {{ $('Normalize Lead Data').item.json.leadName }}",
+        "emailType": "text",
+        "message": "={{ $json.content[0].text }}",
+        "options": {}
+      },
+      "name": "Send Re-Engagement Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        912,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## No-Show AI Re-Engagement\n\nTriggered by a webhook when a lead is marked as a no-show (e.g. from a CRM or manual form).\n\nClaude generates a personalized, follow-up email referencing what the lead was originally interested in, then the workflow logs the interaction to Google Sheets and sends the email via Gmail.",
+        "height": 200,
+        "width": 900,
+        "color": 5
+      },
+      "name": "Sticky Note 19b0b94f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        32
+      ]
+    }
+  ],
+  "connections": {
+    "No-Show Reported": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Generate Re-Engagement Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Re-Engagement Message": {
+      "main": [
+        [
+          {
+            "node": "Log No-Show Follow-Up",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Re-Engagement Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}

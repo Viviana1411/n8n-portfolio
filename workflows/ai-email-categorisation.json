@@ -1,0 +1,529 @@
+{
+  "name": "Flowsprint 5 - Email Categorisation",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-09-10T16:03:19.034Z",
+  "updatedAt": "2026-09-12T08:33:42.687Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "includeSpamTrash": false,
+          "includeDrafts": false,
+          "q": "in:inbox -in:chats",
+          "readStatus": "unread"
+        },
+        "options": {}
+      },
+      "name": "New Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -480,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "mid",
+              "name": "message_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "from",
+              "name": "sender",
+              "value": "={{ $json.from?.value?.[0]?.address ?? $json.from?.text ?? $json.From ?? \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "subj",
+              "name": "subject_line",
+              "value": "={{ $json.subject ?? \"(no subject)\" }}",
+              "type": "string"
+            },
+            {
+              "id": "body",
+              "name": "body_text",
+              "value": "={{ ($json.text ?? $json.snippet ?? \"\").toString().slice(0, 3000) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "name": "Flatten Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -256,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "inputText": "=From: {{ $json.sender }}\nSubject: {{ $json.subject_line }}\n\n{{ $json.body_text }}",
+        "categories": {
+          "categories": [
+            {
+              "category": "Client work",
+              "description": "A current or prospective client talking about an actual project: a new enquiry, a scoping question, feedback on a build, a change request, or anything from a platform like Upwork about a live contract. If torn between this and anything else, choose this."
+            },
+            {
+              "category": "Selling to me",
+              "description": "Cold outreach, agency pitches, SaaS trials, SEO and lead-gen offers, newsletters and marketing blasts. Someone wants my money or my attention, and I did not ask for it."
+            },
+            {
+              "category": "Money",
+              "description": "Invoices, receipts, payment confirmations, failed payments, subscription renewals, bank and tax notices, anything from Stripe, Wise, Revolut or an accountant."
+            },
+            {
+              "category": "Admin",
+              "description": "Notifications that need no reply: password resets, calendar invites and updates, shipping updates, platform status emails, automated reports."
+            }
+          ]
+        },
+        "options": {
+          "multiClass": false,
+          "fallback": "other",
+          "enableAutoFixing": true
+        }
+      },
+      "name": "Categorise Email",
+      "type": "@n8n/n8n-nodes-langchain.textClassifier",
+      "typeVersion": 1.1,
+      "position": [
+        -48,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "builtInTools": {},
+        "options": {
+          "temperature": 0
+        }
+      },
+      "name": "Classifier Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -16,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.message_id }}",
+        "labelIds": [
+          "CATEGORY_FORUMS"
+        ]
+      },
+      "name": "Label Client Work",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        288,
+        64
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 5
+      },
+      "name": "All Labelled",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        560,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.message_id }}",
+        "labelIds": [
+          "CATEGORY_FORUMS"
+        ]
+      },
+      "name": "Label Selling To Me",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        288,
+        240
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.message_id }}",
+        "labelIds": [
+          "CATEGORY_FORUMS"
+        ]
+      },
+      "name": "Label Money",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        288,
+        432
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.message_id }}",
+        "labelIds": [
+          "CATEGORY_FORUMS"
+        ]
+      },
+      "name": "Label Admin",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        288,
+        608
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $json.message_id }}",
+        "labelIds": [
+          "CATEGORY_FORUMS"
+        ]
+      },
+      "name": "Label Needs A Human",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        288,
+        784
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "n1",
+              "leftValue": "={{ $json.labelIds }}",
+              "rightValue": "REPLACE_WITH_SELLING_LABEL_ID",
+              "operator": {
+                "type": "array",
+                "operation": "contains",
+                "rightType": "any"
+              }
+            },
+            {
+              "id": "n2",
+              "leftValue": "={{ $json.labelIds }}",
+              "rightValue": "REPLACE_WITH_ADMIN_LABEL_ID",
+              "operator": {
+                "type": "array",
+                "operation": "contains",
+                "rightType": "any"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Is It Noise?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        784,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeLabels",
+        "messageId": "={{ $json.id }}",
+        "labelIds": [
+          "UNREAD",
+          "INBOX"
+        ]
+      },
+      "name": "Archive And Mark Read",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1024,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "name": "Leave In Inbox",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1024,
+        512
+      ]
+    },
+    {
+      "parameters": {},
+      "name": "Run Once To Create Labels",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -480,
+        1072
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\"Client work\", \"Selling to me\", \"Money\", \"Admin\", \"Needs a human\"].map(name => ({ json: { name } }));"
+      },
+      "name": "The Five Labels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -256,
+        1072
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "label",
+        "operation": "create",
+        "name": "={{ $json.name }}",
+        "options": {}
+      },
+      "name": "Create Label",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -48,
+        1072
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "New Email": {
+      "main": [
+        [
+          {
+            "node": "Flatten Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten Email": {
+      "main": [
+        [
+          {
+            "node": "Categorise Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Categorise Email": {
+      "main": [
+        [
+          {
+            "node": "Label Client Work",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label Selling To Me",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label Money",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label Admin",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label Needs A Human",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classifier Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Categorise Email",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label Client Work": {
+      "main": [
+        [
+          {
+            "node": "All Labelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All Labelled": {
+      "main": [
+        [
+          {
+            "node": "Is It Noise?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label Selling To Me": {
+      "main": [
+        [
+          {
+            "node": "All Labelled",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Label Money": {
+      "main": [
+        [
+          {
+            "node": "All Labelled",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Label Admin": {
+      "main": [
+        [
+          {
+            "node": "All Labelled",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Label Needs A Human": {
+      "main": [
+        [
+          {
+            "node": "All Labelled",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Is It Noise?": {
+      "main": [
+        [
+          {
+            "node": "Archive And Mark Read",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leave In Inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Once To Create Labels": {
+      "main": [
+        [
+          {
+            "node": "The Five Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The Five Labels": {
+      "main": [
+        [
+          {
+            "node": "Create Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}

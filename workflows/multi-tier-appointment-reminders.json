@@ -1,0 +1,396 @@
+{
+  "name": "Multi-Tier Appointment Reminder System",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-07-15T19:41:16.608Z",
+  "updatedAt": "2026-07-28T13:57:35.289Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "attendeeEmail",
+              "value": "={{ $json.payload.attendees[0].email }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "attendeeName",
+              "value": "={{ $json.payload.attendees[0].name }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "startTime",
+              "value": "={{ $json.payload.startTime }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "meetingLink",
+              "value": "={{ $json.payload.videoCallData?.url ?? $json.payload.location }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "bookingUid",
+              "value": "={{ $json.payload.uid }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Extract Booking Info",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        304,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst startTime = new Date(item.startTime);\nconst now = new Date();\n\nconst reminder24h = new Date(startTime.getTime() - 24 * 60 * 60 * 1000);\nconst reminder1h = new Date(startTime.getTime() - 60 * 60 * 1000);\nconst reminder15m = new Date(startTime.getTime() - 15 * 60 * 1000);\n\nreturn [{\n  json: {\n    ...item,\n    reminder24h: reminder24h.toISOString(),\n    reminder1h: reminder1h.toISOString(),\n    reminder15m: reminder15m.toISOString(),\n    reminder24hIsFuture: reminder24h > now,\n    reminder1hIsFuture: reminder1h > now,\n    reminder15mIsFuture: reminder15m > now\n  }\n}];"
+      },
+      "name": "Calculate Reminder Times",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reminder24hIsFuture }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Is 24h Reminder Still Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        912,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.reminder24h }}"
+      },
+      "name": "Wait Until 24h Before Call",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.attendeeEmail }}",
+        "subject": "=Reminder: Your call is in 24 hours, {{ $json.attendeeName }}",
+        "message": "=Hi {{ $json.attendeeName }},<br><br>Just a reminder that your call is scheduled for {{ DateTime.fromISO($json.startTime).toFormat('cccc d LLLL, HH:mm') }}.<br><br>Join here: {{ $json.meetingLink }}<br><br>Talk soon!",
+        "options": {}
+      },
+      "name": "Send 24h Reminder Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reminder1hIsFuture }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Is 1h Reminder Still Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        912,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.reminder1h }}"
+      },
+      "name": "Wait Until 1h Before Call",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.attendeeEmail }}",
+        "subject": "=Reminder: Your call is in 1 hour, {{ $json.attendeeName }}",
+        "message": "=Hi {{ $json.attendeeName }},<br><br>Your call starts in 1 hour, at {{ DateTime.fromISO($json.startTime).toFormat('cccc d LLLL, HH:mm') }}.<br><br>Join here: {{ $json.meetingLink }}<br><br>See you soon!",
+        "options": {}
+      },
+      "name": "Send 1h Reminder Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reminder15mIsFuture }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              },
+              "rightValue": true
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Is 15min Reminder Still Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        912,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.reminder15m }}"
+      },
+      "name": "Wait Until 15min Before Call",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.attendeeEmail }}",
+        "subject": "=Starting soon: your call in 15 minutes, {{ $json.attendeeName }}",
+        "message": "=Hi {{ $json.attendeeName }},<br><br>Your call starts in 15 minutes, at {{ DateTime.fromISO($json.startTime).toFormat('cccc d LLLL, HH:mm') }}.<br><br>Join here: {{ $json.meetingLink }}",
+        "options": {}
+      },
+      "name": "Send 15min Reminder Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1504,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Multi-Tier Appointment Reminder System\n\nTriggers when a Cal.com booking is created. Calculates 24h / 1h / 15min reminder timestamps, then waits until each point and sends a personalized email reminder with the call time and meeting link.\n\nIf a reminder time has already passed (e.g. someone books a call less than 24h out), that specific reminder is skipped.",
+        "height": 200,
+        "width": 900,
+        "color": 4
+      },
+      "name": "Sticky Note 97ea9e05",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "events": [
+          "BOOKING_CREATED"
+        ],
+        "options": {
+          "eventTypeId": ""
+        }
+      },
+      "type": "n8n-nodes-base.calTrigger",
+      "typeVersion": 2,
+      "position": [
+        16,
+        320
+      ],
+      "name": "Cal.com Trigger",
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Extract Booking Info": {
+      "main": [
+        [
+          {
+            "node": "Calculate Reminder Times",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Reminder Times": {
+      "main": [
+        [
+          {
+            "node": "Is 24h Reminder Still Valid?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is 1h Reminder Still Valid?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is 15min Reminder Still Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is 24h Reminder Still Valid?": {
+      "main": [
+        [
+          {
+            "node": "Wait Until 24h Before Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Until 24h Before Call": {
+      "main": [
+        [
+          {
+            "node": "Send 24h Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is 1h Reminder Still Valid?": {
+      "main": [
+        [
+          {
+            "node": "Wait Until 1h Before Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Until 1h Before Call": {
+      "main": [
+        [
+          {
+            "node": "Send 1h Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is 15min Reminder Still Valid?": {
+      "main": [
+        [
+          {
+            "node": "Wait Until 15min Before Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Until 15min Before Call": {
+      "main": [
+        [
+          {
+            "node": "Send 15min Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cal.com Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Booking Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}

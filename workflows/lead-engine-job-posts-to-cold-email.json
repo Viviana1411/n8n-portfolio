@@ -1,0 +1,869 @@
+{
+  "name": "Search Intent Job Scraper to Cold Email",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-09-10T15:57:10.500Z",
+  "updatedAt": "2026-09-10T16:09:05.667Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "name": "Every Morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -256,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "url",
+              "name": "linkedin_search_url",
+              "value": "https://www.linkedin.com/jobs/search/?keywords=sales%20development%20representative&location=United%20States&f_TPR=r604800",
+              "type": "string"
+            },
+            {
+              "id": "max",
+              "name": "max_jobs",
+              "value": 40,
+              "type": "number"
+            },
+            {
+              "id": "icp",
+              "name": "icp_description",
+              "value": "Small B2B companies (under ~150 staff) hiring for roles that involve a lot of repetitive manual work: SDRs, ops coordinators, data entry, admin assistants, customer support. Not enterprises, not staffing agencies, not recruiters.",
+              "type": "string"
+            },
+            {
+              "id": "offer",
+              "name": "offer_description",
+              "value": "Flowsprint Automation builds n8n and Make.com automations that replace repetitive manual work: lead pipelines, CRM syncs, invoice chasing, reporting. Typical build is a fraction of one salary.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Search Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -48,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "Run actor and get dataset",
+        "actorSource": "store",
+        "actorId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "bebity~linkedin-jobs-scraper"
+        },
+        "customBody": "={{ JSON.stringify({ urls: [$json.linkedin_search_url], count: $json.max_jobs, scrapeCompany: true, proxy: { useApifyProxy: true } }) }}",
+        "authentication": "apifyOAuth2Api"
+      },
+      "name": "Scrape LinkedIn Jobs",
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 1,
+      "position": [
+        192,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const pick = (o, keys) => { for (const k of keys) { const v = k.split(\".\").reduce((a, p) => (a == null ? a : a[p]), o); if (v !== undefined && v !== null && v !== \"\") return v; } return \"\"; };\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const website = String(pick(j, [\"companyWebsite\", \"companyUrl\", \"company.website\", \"companyLinkedinUrl\", \"link\"]) || \"\");\n  let domain = \"\";\n  try { domain = website ? new URL(website.startsWith(\"http\") ? website : \"https://\" + website).hostname.replace(/^www\\./, \"\") : \"\"; } catch (e) { domain = \"\"; }\n  const isLinkedin = /linkedin\\.com$/i.test(domain);\n  return {\n    json: {\n      company_name: String(pick(j, [\"companyName\", \"company.name\", \"company\"]) || \"\"),\n      job_title: String(pick(j, [\"title\", \"jobTitle\", \"positionName\"]) || \"\"),\n      job_url: String(pick(j, [\"jobUrl\", \"url\", \"link\"]) || \"\"),\n      company_website: isLinkedin ? \"\" : website,\n      company_domain: isLinkedin ? \"\" : domain,\n      company_linkedin: String(pick(j, [\"companyUrl\", \"companyLinkedinUrl\"]) || \"\"),\n      location: String(pick(j, [\"location\", \"jobLocation\"]) || \"\"),\n      employees: Number(pick(j, [\"companyEmployeesCount\", \"employeesCount\", \"company.employeeCount\"]) || 0),\n      job_description: String(pick(j, [\"description\", \"descriptionText\", \"jobDescription\"]) || \"\").slice(0, 4000)\n    }\n  };\n});"
+      },
+      "name": "Normalize Job Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.company_name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.company_domain }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.employees }}",
+              "rightValue": 150,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Has Company Domain",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        624,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "vjfIY37sbgWqUgz3",
+          "cachedResultName": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "company_name",
+              "keyValue": "={{ $json.company_name }}"
+            }
+          ]
+        }
+      },
+      "name": "Skip Companies Already Pitched",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        848,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "=You qualify inbound job posts as automation leads.\n\nOur ideal customer:\n{{ $(\"Search Settings\").first().json.icp_description }}\n\nWhat we sell:\n{{ $(\"Search Settings\").first().json.offer_description }}\n\nReply with raw JSON only, no markdown fence:\n{\"relevant\": true|false, \"reason\": \"one short sentence\", \"manual_work\": \"the repetitive task in this job post we could automate\"}"
+            },
+            {
+              "content": "=Company: {{ $json.company_name }}\nRole: {{ $json.job_title }}\nLocation: {{ $json.location }}\n\nJob post:\n{{ $json.job_description }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 300,
+          "temperature": 0.1
+        }
+      },
+      "name": "Score Fit",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        992,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item, i) => {\n  const j = item.json;\n  const raw = String(j.content ?? j.output_text ?? j.text ?? j.message?.content ?? \"\").replace(/```json|```/g, \"\").trim();\n  let parsed = { relevant: false, reason: \"could not parse model output\", manual_work: \"\" };\n  try { parsed = JSON.parse(raw); } catch (e) {}\n  const job = $(\"Normalize Job Fields\").all()[i]?.json ?? {};\n  return { json: { ...job, relevant: parsed.relevant === true, relevance_reason: String(parsed.reason ?? \"\"), manual_work: String(parsed.manual_work ?? \"\") } };\n});"
+      },
+      "name": "Parse Fit Verdict",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "r1",
+              "leftValue": "={{ $json.relevant }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "name": "Only Relevant Jobs",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        1504,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "vjfIY37sbgWqUgz3",
+          "cachedResultName": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "company_name": "={{ $json.company_name }}",
+            "job_title": "={{ $json.job_title }}",
+            "job_url": "={{ $json.job_url }}",
+            "company_website": "={{ $json.company_website }}",
+            "company_linkedin": "={{ $json.company_linkedin }}",
+            "location": "={{ $json.location }}",
+            "employees": "={{ $json.employees }}",
+            "job_description": "={{ $json.job_description }}",
+            "relevant": "={{ $json.relevant }}",
+            "relevance_reason": "={{ $json.relevance_reason }}",
+            "campaign_status": "qualified"
+          },
+          "schema": [
+            {
+              "id": "company_name",
+              "displayName": "company_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_title",
+              "displayName": "job_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_url",
+              "displayName": "job_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_website",
+              "displayName": "company_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_linkedin",
+              "displayName": "company_linkedin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employees",
+              "displayName": "employees",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "job_description",
+              "displayName": "job_description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "relevant",
+              "displayName": "relevant",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "relevance_reason",
+              "displayName": "relevance_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_status",
+              "displayName": "campaign_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Save Lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1728,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "domain": "={{ $(\"Parse Fit Verdict\").item.json.company_domain }}",
+        "onlyEmails": false,
+        "limit": 5,
+        "filters": {
+          "type": "personal",
+          "seniority": [
+            "executive"
+          ],
+          "department": [
+            "executive",
+            "management"
+          ]
+        }
+      },
+      "name": "Find Decision Maker",
+      "type": "n8n-nodes-base.hunter",
+      "typeVersion": 1,
+      "position": [
+        1952,
+        304
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $(\"Parse Fit Verdict\").first().json;\nconst rowId = $(\"Save Lead\").first().json.id;\nconst rank = (p) => { const s = String(p || \"\").toLowerCase(); if (/(^|\\W)(ceo|founder|co-founder|owner|president)(\\W|$)/.test(s)) return 0; if (/(coo|cto|cro|cmo|chief)/.test(s)) return 1; if (/(vp|head of|director)/.test(s)) return 2; return 3; };\nconst people = $input.all().map(i => i.json).filter(p => p && p.value);\npeople.sort((a, b) => rank(a.position) - rank(b.position) || (b.confidence || 0) - (a.confidence || 0));\nconst best = people[0];\nif (!best) return [];\nreturn [{ json: { ...lead, row_id: rowId, contact_name: [best.first_name, best.last_name].filter(Boolean).join(\" \"), contact_email: best.value, contact_title: best.position || \"\", contact_linkedin: best.linkedin || \"\" } }];"
+      },
+      "name": "Pick Best Contact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You research B2B prospects using web search. Return 3-5 short factual bullet points about this specific person and company: what the company does, anything the person has published or been quoted on recently, and anything about how they run their team. If you cannot verify a fact, leave it out. No speculation, no filler."
+            },
+            {
+              "content": "={{ $json.contact_name }}, {{ $json.contact_title }} at {{ $json.company_name }} ({{ $json.company_website }})."
+            }
+          ]
+        },
+        "builtInTools": {
+          "webSearch": {
+            "searchContextSize": "medium"
+          }
+        },
+        "options": {
+          "maxTokens": 600,
+          "temperature": 0.2
+        }
+      },
+      "name": "Research Contact",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        2336,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Write ONE opening line for a cold email. Rules: under 25 words, second person, references something specific and verifiable from the research, no compliments about \"impressive growth\", no \"I hope this finds you well\", no exclamation marks. Output the line only, nothing else."
+            },
+            {
+              "content": "=Person: {{ $(\"Pick Best Contact\").item.json.contact_name }} ({{ $(\"Pick Best Contact\").item.json.contact_title }} at {{ $(\"Pick Best Contact\").item.json.company_name }})\nThey are hiring for: {{ $(\"Pick Best Contact\").item.json.job_title }}\nThe manual work in that role: {{ $(\"Pick Best Contact\").item.json.manual_work }}\n\nResearch:\n{{ $json.content }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 120,
+          "temperature": 0.6
+        }
+      },
+      "name": "Write Icebreaker",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        2608,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "vjfIY37sbgWqUgz3",
+          "cachedResultName": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $(\"Pick Best Contact\").item.json.row_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "contact_name": "={{ $(\"Pick Best Contact\").item.json.contact_name }}",
+            "contact_email": "={{ $(\"Pick Best Contact\").item.json.contact_email }}",
+            "contact_title": "={{ $(\"Pick Best Contact\").item.json.contact_title }}",
+            "contact_linkedin": "={{ $(\"Pick Best Contact\").item.json.contact_linkedin }}",
+            "research": "={{ $(\"Research Contact\").item.json.content }}",
+            "icebreaker": "={{ $json.content }}",
+            "campaign_status": "ready"
+          },
+          "schema": [
+            {
+              "id": "contact_name",
+              "displayName": "contact_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contact_email",
+              "displayName": "contact_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contact_title",
+              "displayName": "contact_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contact_linkedin",
+              "displayName": "contact_linkedin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "research",
+              "displayName": "research",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "icebreaker",
+              "displayName": "icebreaker",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign_status",
+              "displayName": "campaign_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Update Lead With Contact",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.instantly.ai/api/v2/leads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign: \"REPLACE_WITH_CAMPAIGN_ID\", email: $(\"Pick Best Contact\").item.json.contact_email, first_name: ($(\"Pick Best Contact\").item.json.contact_name || \"\").split(\" \")[0], last_name: ($(\"Pick Best Contact\").item.json.contact_name || \"\").split(\" \").slice(1).join(\" \"), company_name: $(\"Pick Best Contact\").item.json.company_name, website: $(\"Pick Best Contact\").item.json.company_website, personalization: $(\"Write Icebreaker\").item.json.content, custom_variables: { job_title: $(\"Pick Best Contact\").item.json.job_title, manual_work: $(\"Pick Best Contact\").item.json.manual_work, job_url: $(\"Pick Best Contact\").item.json.job_url } }) }}",
+        "options": {}
+      },
+      "name": "Add To Instantly Campaign",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3040,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Set this up first\n\n**Search Settings** - paste the LinkedIn jobs search URL you want mined. Everything else keys off it.\n\n**Scrape LinkedIn Jobs** - uses the Apify store actor `bebity/linkedin-jobs-scraper`. Swap the Actor ID for any jobs scraper you prefer; **Normalize Job Fields** already handles the common field-name variations.",
+        "height": 480,
+        "color": 4
+      },
+      "name": "Sticky Note 7f6c3e95",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        1888
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. The money-saving gate\n\nDedupe runs **before** the AI call, so you never pay to re-qualify a company you already pitched. One row per company, forever.",
+        "height": 480,
+        "color": 3
+      },
+      "name": "Sticky Note 33a06236",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        1904
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Enrich and personalise\n\nHunter finds the exec, GPT web-search researches them, then writes one specific opening line. Hunter continues on error so a missing domain does not kill the run.",
+        "height": 480,
+        "color": 5
+      },
+      "name": "Sticky Note 62f3c905",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        1888
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Hand off to the sequence\n\n**Add To Instantly Campaign** needs a Header Auth credential (`Authorization: Bearer <your Instantly v2 key>`) and your campaign ID pasted into the JSON body. Swap for Smartlead or Lemlist by changing this one node.",
+        "height": 480,
+        "color": 6
+      },
+      "name": "Sticky Note 56333bbe",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        112,
+        2032
+      ]
+    }
+  ],
+  "connections": {
+    "Every Morning": {
+      "main": [
+        [
+          {
+            "node": "Search Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Settings": {
+      "main": [
+        [
+          {
+            "node": "Scrape LinkedIn Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape LinkedIn Jobs": {
+      "main": [
+        [
+          {
+            "node": "Normalize Job Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Job Fields": {
+      "main": [
+        [
+          {
+            "node": "Has Company Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Company Domain": {
+      "main": [
+        [
+          {
+            "node": "Skip Companies Already Pitched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Companies Already Pitched": {
+      "main": [
+        [
+          {
+            "node": "Score Fit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Fit": {
+      "main": [
+        [
+          {
+            "node": "Parse Fit Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Fit Verdict": {
+      "main": [
+        [
+          {
+            "node": "Only Relevant Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only Relevant Jobs": {
+      "main": [
+        [
+          {
+            "node": "Save Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead": {
+      "main": [
+        [
+          {
+            "node": "Find Decision Maker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Decision Maker": {
+      "main": [
+        [
+          {
+            "node": "Pick Best Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Best Contact": {
+      "main": [
+        [
+          {
+            "node": "Research Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research Contact": {
+      "main": [
+        [
+          {
+            "node": "Write Icebreaker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Icebreaker": {
+      "main": [
+        [
+          {
+            "node": "Update Lead With Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lead With Contact": {
+      "main": [
+        [
+          {
+            "node": "Add To Instantly Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}

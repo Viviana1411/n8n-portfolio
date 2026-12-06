@@ -1,0 +1,302 @@
+{
+  "name": "Flowsprint 3 - Automatic Invoice Collection",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-09-10T16:00:10.005Z",
+  "updatedAt": "2026-09-12T08:23:30.887Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "name": "Every Weekday 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -256,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Wf2dzHz6KW4uABBT",
+          "cachedResultName": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "keyValue": "overdue"
+            }
+          ]
+        },
+        "returnAll": true,
+        "orderBy": true,
+        "orderByColumn": "date_sent",
+        "orderByDirection": "ASC"
+      },
+      "name": "Get Overdue Invoices",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -48,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const LADDER = [7, 14, 21, 28, 35, 42];\nconst TONE = {\n  7: \"Light and assumed-oversight. One line. No apology, no pressure.\",\n  14: \"Friendly nudge. Restate the invoice number and amount once. Offer to resend the invoice.\",\n  21: \"Direct but warm. Ask if anything is blocking it on their side - a PO number, a wrong billing contact, an approval step.\",\n  28: \"Plain and businesslike. State the invoice is now four weeks past due. Ask for a payment date, not a status update.\",\n  35: \"Firm. Ask them to confirm a specific payment date this week, and say who to escalate to if it is not the right contact.\",\n  42: \"Final and formal, still polite. State that the account will be paused and the matter passed on if there is no payment date within five business days.\"\n};\nconst DAY = 86400000;\nconst today = new Date();\nconst out = [];\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (!r.contact_email) continue;\n  const sent = new Date(r.date_sent);\n  if (isNaN(sent.getTime())) continue;\n  const days = Math.floor((today - sent) / DAY);\n  const due = LADDER.filter(d => d <= days).pop();\n  if (!due) continue;\n  if (Number(r.last_followup_stage || 0) >= due) continue;\n  out.push({ json: { row_id: r.id, invoice_number: r.invoice_number, client_name: r.client_name, contact_name: r.contact_name || \"there\", contact_email: r.contact_email, amount: r.amount, currency: r.currency || \"EUR\", date_sent: r.date_sent, days_outstanding: days, stage: due, tone: TONE[due] } });\n}\nreturn out;"
+      },
+      "name": "Decide Follow Up Stage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You write short invoice follow-up emails on behalf of Flowsprint Automation. Sign off as Vivi.\n\nHard rules: under 80 words. Plain sentences. No \"I hope this email finds you well\". No \"just circling back\". No guilt, no threats beyond what the tone brief allows, no exclamation marks. Never invent a late fee, a contract clause or a legal step that was not in the brief.\n\nReturn raw JSON only, no markdown fence:\n{\"subject\":\"...\",\"body\":\"...\"}\n\nThe body is plain text with real line breaks, no signature block beyond \"Vivi\"."
+            },
+            {
+              "content": "=Invoice {{ $json.invoice_number }} for {{ $json.currency }} {{ $json.amount }}, sent to {{ $json.client_name }} on {{ $json.date_sent }}.\nContact first name: {{ $json.contact_name }}\nDays outstanding: {{ $json.days_outstanding }}\nThis is follow-up number {{ $json.stage }} on the ladder.\n\nTone brief: {{ $json.tone }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 400,
+          "temperature": 0.5
+        }
+      },
+      "name": "Write Follow Up",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        352,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item, i) => {\n  const inv = $(\"Decide Follow Up Stage\").all()[i].json;\n  const raw = String(item.json.content ?? item.json.output_text ?? \"\").replace(/```json|```/g, \"\").trim();\n  let p = {};\n  try { p = JSON.parse(raw); } catch (e) {}\n  const subject = String(p.subject || (\"Invoice \" + inv.invoice_number + \" - payment date?\"));\n  const body = String(p.body || (\"Hi \" + inv.contact_name + \",\\n\\nInvoice \" + inv.invoice_number + \" for \" + inv.currency + \" \" + inv.amount + \" is now \" + inv.days_outstanding + \" days outstanding. Could you let me know a payment date?\\n\\nVivi\"));\n  return { json: { ...inv, subject, body } };\n});"
+      },
+      "name": "Build Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.contact_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Vivi - Flowsprint Automation"
+        }
+      },
+      "name": "Send Follow Up",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        848,
+        304
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "=Invoice chaser failed for {{ $(\"Build Email\").item.json.invoice_number }}",
+        "emailType": "text",
+        "message": "=Could not send the day-{{ $(\"Build Email\").item.json.stage }} follow up for invoice {{ $(\"Build Email\").item.json.invoice_number }} ({{ $(\"Build Email\").item.json.client_name }}).\n\nError: {{ $json.error }}\n\nThe invoice row was NOT marked as followed up, so the next run will retry it.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Tell Vivi It Failed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1072,
+        432
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Wf2dzHz6KW4uABBT",
+          "cachedResultName": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $(\"Build Email\").item.json.row_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "last_followup_stage": "={{ $(\"Build Email\").item.json.stage }}",
+            "last_followup_at": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "last_followup_stage",
+              "displayName": "last_followup_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_followup_at",
+              "displayName": "last_followup_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Record Follow Up",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1072,
+        224
+      ]
+    }
+  ],
+  "connections": {
+    "Every Weekday 9am": {
+      "main": [
+        [
+          {
+            "node": "Get Overdue Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Overdue Invoices": {
+      "main": [
+        [
+          {
+            "node": "Decide Follow Up Stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Follow Up Stage": {
+      "main": [
+        [
+          {
+            "node": "Write Follow Up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Follow Up": {
+      "main": [
+        [
+          {
+            "node": "Build Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email": {
+      "main": [
+        [
+          {
+            "node": "Send Follow Up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow Up": {
+      "main": [
+        [
+          {
+            "node": "Record Follow Up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell Vivi It Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}

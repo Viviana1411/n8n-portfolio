@@ -1,0 +1,840 @@
+{
+  "name": "Flowsprint 2 - Podcast Repurposing Engine",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-09-10T15:59:12.878Z",
+  "updatedAt": "2026-09-11T15:34:46.359Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Repurpose an episode",
+        "formDescription": "Paste a YouTube or podcast URL. You will get 10 moments turned into Instagram, LinkedIn and Facebook posts, queued for drip publishing.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Episode URL",
+              "fieldName": "episode_url",
+              "placeholder": "https://www.youtube.com/watch?v=...",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Image style",
+              "fieldName": "image_style",
+              "placeholder": "e.g. flat vector illustration, muted palette",
+              "defaultValue": "clean flat vector illustration, muted palette, no text"
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Repurpose",
+          "path": "repurpose-episode"
+        }
+      },
+      "name": "Submit Episode URL",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        -256,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "Run actor and get dataset",
+        "actorSource": "store",
+        "actorId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "topaz_sharingan~youtube-transcript-scraper"
+        },
+        "customBody": "={{ JSON.stringify({ videoUrls: [$json.episode_url], urls: [$json.episode_url], startUrls: [{ url: $json.episode_url }] }) }}",
+        "authentication": "apifyOAuth2Api"
+      },
+      "name": "Get Transcript",
+      "type": "@apify/n8n-nodes-apify.apify",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map(i => i.json);\nconst textOf = (v) => {\n  if (v == null) return \"\";\n  if (typeof v === \"string\") return v;\n  if (Array.isArray(v)) return v.map(textOf).join(\" \");\n  if (typeof v === \"object\") return String(v.text ?? v.snippet ?? v.caption ?? v.content ?? \"\");\n  return String(v);\n};\nlet parts = [];\nlet title = \"\";\nfor (const j of items) {\n  title = title || String(j.title ?? j.videoTitle ?? j.name ?? \"\");\n  const candidate = j.transcript ?? j.captions ?? j.subtitles ?? j.segments ?? j.data ?? j.text ?? j;\n  const t = textOf(candidate).trim();\n  if (t) parts.push(t);\n}\nconst transcript = parts.join(\" \").replace(/\\s+/g, \" \").trim();\nif (!transcript) throw new Error(\"No transcript text found. Open the Get Transcript node and check the actor output shape, then adjust this node.\");\nreturn [{ json: { source_url: $(\"Submit Episode URL\").first().json.episode_url, image_style: $(\"Submit Episode URL\").first().json.image_style, source_title: title || \"Untitled episode\", transcript: transcript.slice(0, 120000) } }];"
+      },
+      "name": "Flatten Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You take a long meandering podcast transcript and pull out the 10 most interesting, quotable, standalone moments. A moment is worth pulling only if it survives without the surrounding conversation: a concrete claim, a number, a contrarian opinion, a story, or a specific how-to.\n\nReturn raw JSON only, no markdown fence, exactly this shape:\n{\"moments\":[{\"hook\":\"the single most arresting sentence, in the speaker's own words\",\"quote\":\"the verbatim passage, 2-5 sentences\",\"context\":\"one sentence on what was being discussed\",\"why_it_lands\":\"one sentence on why this grabs a scrolling reader\",\"image_prompt\":\"a literal visual description of a single scene or object, no text, no people's faces\"}]}\n\nRules: exactly 10 moments, no duplicates, no filler moments just to reach 10 - if the transcript only has 6 good ones, repeat none and return 6."
+            },
+            {
+              "content": "=Episode: {{ $json.source_title }}\n\nTranscript:\n{{ $json.transcript }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 6000,
+          "temperature": 0.4
+        }
+      },
+      "name": "Find 10 Best Moments",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        400,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst raw = String(j.content ?? j.output_text ?? j.text ?? \"\").replace(/```json|```/g, \"\").trim();\nlet parsed;\ntry { parsed = JSON.parse(raw); } catch (e) { throw new Error(\"Model did not return valid JSON: \" + raw.slice(0, 300)); }\nconst src = $(\"Flatten Transcript\").first().json;\nconst moments = Array.isArray(parsed.moments) ? parsed.moments : [];\nif (!moments.length) throw new Error(\"No moments returned.\");\nreturn moments.map(m => ({ json: { source_url: src.source_url, source_title: src.source_title, image_style: src.image_style, hook: String(m.hook ?? \"\"), quote: String(m.quote ?? \"\"), context: String(m.context ?? \"\"), why_it_lands: String(m.why_it_lands ?? \"\"), image_prompt: String(m.image_prompt ?? \"\") } }));"
+      },
+      "name": "Parse Moments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You turn one podcast moment into three native posts. Same idea, three genuinely different shapes - not one text lightly reformatted.\n\nreturn raw JSON only, no markdown fence:\n{\"instagram\":\"...\",\"linkedin\":\"...\",\"facebook\":\"...\"}\n\nInstagram: 40-80 words. Opens on the hook. Short lines. Ends with a question. Up to 5 hashtags on the last line.\nLinkedIn: 120-200 words. First line is a standalone hook under 12 words. Short paragraphs, one idea each. No hashtags, no emoji, no \"Thoughts?\".\nFacebook: 60-120 words, conversational, written like you are telling a friend, one link-free call to comment.\n\nAcross all three: no em dashes, no \"in today's fast-paced world\", no \"game changer\", no \"unlock\", no fake statistics. Never invent numbers that are not in the quote."
+            },
+            {
+              "content": "=Episode: {{ $json.source_title }}\nHook: {{ $json.hook }}\nQuote: {{ $json.quote }}\nContext: {{ $json.context }}\nWhy it lands: {{ $json.why_it_lands }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 1200,
+          "temperature": 0.7
+        }
+      },
+      "name": "Write Three Platform Posts",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        848,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-image-1-mini",
+          "cachedResultName": ""
+        },
+        "prompt": "={{ $(\"Parse Moments\").item.json.image_prompt }}. Style: {{ $(\"Parse Moments\").item.json.image_style }}. Square composition, no lettering, no logos, no watermark.",
+        "options": {
+          "quality": "medium",
+          "size": "1024x1024"
+        }
+      },
+      "name": "Generate Image",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1136,
+        208
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "name": "=post-{{ $now.toFormat(\"yyyyLLdd\") }}-{{ $itemIndex }}.png",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root",
+          "cachedResultName": ""
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "name": "Store Image In Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1280,
+        208
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nconst posts = $(\"Write Three Platform Posts\").all();\nconst moments = $(\"Parse Moments\").all();\nconst uploads = $input.all();\nfor (let i = 0; i < posts.length; i++) {\n  const m = moments[i]?.json ?? {};\n  const raw = String(posts[i].json.content ?? posts[i].json.output_text ?? \"\").replace(/```json|```/g, \"\").trim();\n  let p;\n  try { p = JSON.parse(raw); } catch (e) { continue; }\n  const imageUrl = String(uploads[i]?.json?.webViewLink ?? \"\");\n  for (const platform of [\"instagram\", \"linkedin\", \"facebook\"]) {\n    const text = String(p[platform] ?? \"\").trim();\n    if (!text) continue;\n    out.push({ json: { source_url: m.source_url ?? \"\", source_title: m.source_title ?? \"\", platform, hook: m.hook ?? \"\", post_text: text, image_prompt: m.image_prompt ?? \"\", image_url: imageUrl, status: \"queued\", posted_on: \"\" } });\n  }\n}\nreturn out;"
+      },
+      "name": "Fan Out To Three Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1504,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "kExShqjb4ITaTh6t",
+          "cachedResultName": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "source_url": "={{ $json.source_url }}",
+            "source_title": "={{ $json.source_title }}",
+            "platform": "={{ $json.platform }}",
+            "hook": "={{ $json.hook }}",
+            "post_text": "={{ $json.post_text }}",
+            "image_prompt": "={{ $json.image_prompt }}",
+            "image_url": "={{ $json.image_url }}",
+            "status": "={{ $json.status }}",
+            "posted_on": "={{ $json.posted_on }}"
+          },
+          "schema": [
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_title",
+              "displayName": "source_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hook",
+              "displayName": "hook",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "post_text",
+              "displayName": "post_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "image_prompt",
+              "displayName": "image_prompt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "image_url",
+              "displayName": "image_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "posted_on",
+              "displayName": "posted_on",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "optimizeBulk": false
+        }
+      },
+      "name": "Queue Posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1728,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "name": "Daily At 7am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -256,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "kExShqjb4ITaTh6t",
+          "cachedResultName": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status",
+              "keyValue": "queued"
+            }
+          ]
+        },
+        "limit": 1,
+        "orderBy": true,
+        "orderByDirection": "ASC"
+      },
+      "name": "Next Queued Post",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -48,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "p1",
+                    "leftValue": "={{ $json.platform }}",
+                    "rightValue": "linkedin",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "p2",
+                    "leftValue": "={{ $json.platform }}",
+                    "rightValue": "facebook",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "p3",
+                    "leftValue": "={{ $json.platform }}",
+                    "rightValue": "instagram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "unknown"
+        }
+      },
+      "name": "Route By Platform",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        192,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Restli-Protocol-Version",
+              "value": "2.0.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ author: \"urn:li:person:REPLACE_WITH_YOUR_MEMBER_ID\", lifecycleState: \"PUBLISHED\", specificContent: { \"com.linkedin.ugc.ShareContent\": { shareCommentary: { text: $json.post_text }, shareMediaCategory: \"NONE\" } }, visibility: { \"com.linkedin.ugc.MemberNetworkVisibility\": \"PUBLIC\" } }) }}",
+        "options": {}
+      },
+      "name": "Publish To LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        432,
+        608
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "name": "Published",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_WITH_PAGE_ID/feed",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: $json.post_text }) }}",
+        "options": {}
+      },
+      "name": "Publish To Facebook Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        432,
+        768
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_WITH_IG_USER_ID/media",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ image_url: $json.image_url, caption: $json.post_text }) }}",
+        "options": {}
+      },
+      "name": "Create Instagram Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        432,
+        928
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_WITH_IG_USER_ID/media_publish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ creation_id: $json.id }) }}",
+        "options": {}
+      },
+      "name": "Publish Instagram Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        928
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "kExShqjb4ITaTh6t",
+          "cachedResultName": ""
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $(\"Next Queued Post\").first().json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "posted",
+            "posted_on": "={{ $now.toISO() }}"
+          },
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "posted_on",
+              "displayName": "posted_on",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Mark As Posted",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1104,
+        768
+      ]
+    }
+  ],
+  "connections": {
+    "Submit Episode URL": {
+      "main": [
+        [
+          {
+            "node": "Get Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Transcript": {
+      "main": [
+        [
+          {
+            "node": "Flatten Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten Transcript": {
+      "main": [
+        [
+          {
+            "node": "Find 10 Best Moments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find 10 Best Moments": {
+      "main": [
+        [
+          {
+            "node": "Parse Moments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Moments": {
+      "main": [
+        [
+          {
+            "node": "Write Three Platform Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Three Platform Posts": {
+      "main": [
+        [
+          {
+            "node": "Generate Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image": {
+      "main": [
+        [
+          {
+            "node": "Store Image In Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Image In Drive": {
+      "main": [
+        [
+          {
+            "node": "Fan Out To Three Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fan Out To Three Rows": {
+      "main": [
+        [
+          {
+            "node": "Queue Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily At 7am": {
+      "main": [
+        [
+          {
+            "node": "Next Queued Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next Queued Post": {
+      "main": [
+        [
+          {
+            "node": "Route By Platform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route By Platform": {
+      "main": [
+        [
+          {
+            "node": "Publish To LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Publish To Facebook Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Instagram Container",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish To LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published": {
+      "main": [
+        [
+          {
+            "node": "Mark As Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish To Facebook Page": {
+      "main": [
+        [
+          {
+            "node": "Published",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Create Instagram Container": {
+      "main": [
+        [
+          {
+            "node": "Publish Instagram Container",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Instagram Container": {
+      "main": [
+        [
+          {
+            "node": "Published",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}

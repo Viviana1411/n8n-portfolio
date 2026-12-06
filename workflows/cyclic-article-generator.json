@@ -1,0 +1,441 @@
+{
+  "name": "Flowsprint 4 - Cyclic Article Generator",
+  "active": false,
+  "activeVersionId": null,
+  "createdAt": "2026-09-10T16:01:33.376Z",
+  "updatedAt": "2026-09-12T08:29:30.151Z",
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Generate a researched article",
+        "formDescription": "Give me a keyword. You get back a Google Drive link to a fully written, illustrated article in about ten minutes.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Target keyword",
+              "fieldName": "keyword",
+              "placeholder": "e.g. scotland cabins",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Send the link to",
+              "fieldType": "email",
+              "fieldName": "email",
+              "placeholder": "you@example.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Illustration style",
+              "fieldName": "image_style",
+              "defaultValue": "loose hand-drawn pen illustration, single accent colour, lots of white space"
+            },
+            {
+              "fieldLabel": "Who is this for?",
+              "fieldName": "audience",
+              "defaultValue": "an interested general reader deciding what to do next"
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Generate",
+          "path": "generate-article",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "On it. The Drive link lands in your inbox shortly."
+            }
+          }
+        }
+      },
+      "name": "Article Brief",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        -608,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a content researcher. Use web search. For the given keyword, find the articles that currently rank well and report back:\n\n1. For each of the top 5-8 results: the title, the URL, and its section headings as best you can tell.\n2. Concrete facts, numbers, prices and place names you found, each with the URL it came from.\n3. Questions these articles all leave unanswered.\n\nOnly report what you actually found. Do not invent statistics or citations. If a number has no source, leave it out."
+            },
+            {
+              "content": "=Keyword: {{ $json.keyword }}\nAudience: {{ $json.audience }}"
+            }
+          ]
+        },
+        "builtInTools": {
+          "webSearch": {
+            "searchContextSize": "high"
+          }
+        },
+        "options": {
+          "maxTokens": 4000,
+          "temperature": 0.2
+        }
+      },
+      "name": "Research What Already Ranks",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -384,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You build the outline for an article that should beat everything currently ranking. Cover what they cover, then cover what they all miss.\n\nReturn raw JSON only, no markdown fence:\n{\"title\":\"the article title\",\"intro_brief\":\"what the opening section must establish\",\"sections\":[{\"heading\":\"H2 text\",\"brief\":\"3-4 lines on exactly what this section must say, including any specific facts and their source URLs from the research\",\"image_prompt\":\"a literal description of one scene or object for this section, no text, no faces\"}]}\n\nBetween 7 and 10 sections plus the intro. Every section must earn its place - no \"Conclusion\" section that just restates things, no filler like \"Why X matters\"."
+            },
+            {
+              "content": "=Keyword: {{ $(\"Article Brief\").first().json.keyword }}\nAudience: {{ $(\"Article Brief\").first().json.audience }}\n\nResearch:\n{{ $json.content }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 4000,
+          "temperature": 0.4
+        }
+      },
+      "name": "Build Master Outline",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -96,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst raw = String(j.content ?? j.output_text ?? \"\").replace(/```json|```/g, \"\").trim();\nlet o;\ntry { o = JSON.parse(raw); } catch (e) { throw new Error(\"Outline was not valid JSON: \" + raw.slice(0, 300)); }\nconst sections = Array.isArray(o.sections) ? o.sections : [];\nif (!sections.length) throw new Error(\"Outline contained no sections.\");\nconst all = [{ heading: \"Introduction\", brief: String(o.intro_brief ?? \"Set up the question the article answers.\"), image_prompt: String(sections[0]?.image_prompt ?? \"\") }].concat(sections);\nreturn [{ json: { title: String(o.title ?? $(\"Article Brief\").first().json.keyword), sections: all.map((s, idx) => ({ index: idx, heading: String(s.heading ?? \"\"), brief: String(s.brief ?? \"\"), image_prompt: String(s.image_prompt ?? \"\") })) } }];"
+      },
+      "name": "Parse Outline",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "sections",
+        "include": "selectedOtherFields",
+        "fieldsToInclude": "title",
+        "options": {}
+      },
+      "name": "One Item Per Section",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        400,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 12
+      },
+      "name": "Cap At 12 Sections",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        624,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini",
+          "cachedResultName": ""
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You write one section of a longer article. Only this section - do not write the whole article, do not repeat the title, do not add a conclusion.\n\nReturn HTML only. Allowed tags: h2, p, ul, li, strong, em, a. No h1, no markdown, no code fences, no inline styles.\n\n250-400 words. Concrete over abstract. Use the specific facts in the brief and link them to their source URL with an <a> tag. Never invent a number, a price or a place name that is not in the brief. No \"in conclusion\", no \"it is important to note\", no em dashes."
+            },
+            {
+              "content": "=Article: {{ $json.title }}\nSection heading: {{ $json.heading }}\n\nBrief:\n{{ $json.brief }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 1500,
+          "temperature": 0.6
+        }
+      },
+      "name": "Write This Section",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        784,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-image-1-mini",
+          "cachedResultName": ""
+        },
+        "prompt": "={{ $(\"Cap At 12 Sections\").item.json.image_prompt }}. Style: {{ $(\"Article Brief\").first().json.image_style }}. No lettering, no logos, no watermark.",
+        "options": {
+          "quality": "low",
+          "size": "1536x1024"
+        }
+      },
+      "name": "Illustrate This Section",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1072,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $(\"Parse Outline\").first().json;\nconst sections = $(\"Cap At 12 Sections\").all();\nconst bodies = $(\"Write This Section\").all();\nconst images = $input.all();\nconst esc = (s) => String(s).replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\nconst clean = (h) => String(h).replace(/```html|```/g, \"\").trim();\nlet parts = [];\nfor (let i = 0; i < sections.length; i++) {\n  const b64 = images[i]?.binary?.data?.data;\n  const mime = images[i]?.binary?.data?.mimeType || \"image/png\";\n  if (b64) parts.push('<figure><img alt=\"' + esc(sections[i].json.heading) + '\" src=\"data:' + mime + ';base64,' + b64 + '\" /></figure>');\n  parts.push(clean(bodies[i]?.json?.content ?? bodies[i]?.json?.output_text ?? \"\"));\n}\nconst html = '<!doctype html><html><head><meta charset=\"utf-8\"><title>' + esc(meta.title) + '</title><style>body{font-family:Georgia,serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.65;color:#1a1a1a}h1{font-size:2em;line-height:1.2}h2{margin-top:2em}img{max-width:100%;height:auto;border-radius:6px}figure{margin:2em 0}a{color:#0b5}</style></head><body><h1>' + esc(meta.title) + '</h1>' + parts.join(\"\\n\") + '</body></html>';\nconst slug = String(meta.title).toLowerCase().replace(/[^a-z0-9]+/g, \"-\").replace(/^-|-$/g, \"\").slice(0, 60);\nreturn [{ json: { title: meta.title, file_name: slug + \".html\", section_count: sections.length, html } }];"
+      },
+      "name": "Assemble Article",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "html",
+        "options": {
+          "encoding": "utf8",
+          "fileName": "={{ $json.file_name }}"
+        }
+      },
+      "name": "Make HTML File",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1504,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ $(\"Assemble Article\").first().json.file_name }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root",
+          "cachedResultName": ""
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "name": "Upload To Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1728,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $(\"Article Brief\").first().json.email }}",
+        "subject": "=Draft ready: {{ $(\"Assemble Article\").first().json.title }}",
+        "message": "=<p>Your article on <strong>{{ $(\"Article Brief\").first().json.keyword }}</strong> is done - {{ $(\"Assemble Article\").first().json.section_count }} sections, each illustrated.</p>\n<p><a href=\"{{ $json.webViewLink }}\">Open it in Drive</a>. In Drive, right-click the file and choose <em>Open with &gt; Google Docs</em> to edit it as a doc.</p>\n<p>Give it five minutes of editing before it goes anywhere. That is the difference between \"clearly AI\" and publishable.</p>",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Flowsprint Automation"
+        }
+      },
+      "name": "Email The Link",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1952,
+        304
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    }
+  ],
+  "connections": {
+    "Article Brief": {
+      "main": [
+        [
+          {
+            "node": "Research What Already Ranks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research What Already Ranks": {
+      "main": [
+        [
+          {
+            "node": "Build Master Outline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Master Outline": {
+      "main": [
+        [
+          {
+            "node": "Parse Outline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Outline": {
+      "main": [
+        [
+          {
+            "node": "One Item Per Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item Per Section": {
+      "main": [
+        [
+          {
+            "node": "Cap At 12 Sections",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap At 12 Sections": {
+      "main": [
+        [
+          {
+            "node": "Write This Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write This Section": {
+      "main": [
+        [
+          {
+            "node": "Illustrate This Section",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Illustrate This Section": {
+      "main": [
+        [
+          {
+            "node": "Assemble Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assemble Article": {
+      "main": [
+        [
+          {
+            "node": "Make HTML File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make HTML File": {
+      "main": [
+        [
+          {
+            "node": "Upload To Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload To Drive": {
+      "main": [
+        [
+          {
+            "node": "Email The Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "activeVersion": null
+}
